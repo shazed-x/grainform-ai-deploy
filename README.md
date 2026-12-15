@@ -1,10 +1,8 @@
-# Grainform AI — Reusable GPU Server Deployment
+# Grainform AI — Fresh Server Installer
 
-Interactive, reproducible deployment scaffold for the Grainform AI CNC wood-relief platform.
+**Status: functional new CPU-based image-to-relief MVP; NOT the original Hunyuan3D/Hi3D production application.** This repo now contains the actual FastAPI web application, mesh exporter, dependency list, and installer. It can deploy without any old VPS backup.
 
-> **Status:** Installer scaffold. The private application source, its exact dependency lockfiles, and model-specific inference adapters have **not** been imported from the existing server. This repository does not yet constitute a complete working deployment.
-
-## Quick start (Ubuntu 24.04, NVIDIA GPU recommended)
+## Install on a fresh Ubuntu server
 
 ```bash
 git clone https://github.com/shazed-x/grainform-ai-deploy.git
@@ -12,27 +10,35 @@ cd grainform-ai-deploy
 sudo bash install.sh
 ```
 
-The installer prompts for a model, domain, and Cloudflare Tunnel token. It checks NVIDIA drivers, installs common system packages, sets up the Cloudflare Tunnel service, and writes a protected local configuration file. **It does not install arbitrary model weights or start an absent application.** The selected model is recorded for the app integration stage.
+The installer downloads packages and the selected Hugging Face model **directly on the destination server**. It sets up a dedicated `grainform` system user, a systemd service, and optionally a Cloudflare Tunnel service.
 
-### Supported selection profiles
-- Hunyuan3D-2 Mini Turbo (previously tested)
-- Hunyuan3D-2
-- Hunyuan3D-2.1
-- Hi3D v1.0 (experimental; requires verified inference integration)
+### Model selection
 
-These are configuration choices, not claims that each model has been tested on every GPU.
+1. **Depth Anything V2 Small** — `depth-anything/Depth-Anything-V2-Small-hf`, Apache-2.0.
+2. **Depth Anything V2 Base** — `depth-anything/Depth-Anything-V2-Base-hf`, CC BY-NC 4.0 **noncommercial**.
+
+Both are monocular depth estimation models, **not full image-to-3D generative models**. The MVP generates a closed flat-backed relief STL by mapping depth to a heightfield. No GPU is required, but CPU inference can be slow. GPU acceleration, Hunyuan3D-2 Mini Turbo, Hunyuan3D-2.1, Hi3D v1.0, text-to-3D, and the professional browser editor are **not implemented** here.
 
 ### Cloudflare
-Create a **remotely managed tunnel** in Cloudflare Zero Trust, add a public hostname routing to `http://localhost:6868`, then paste the tunnel token when prompted. A hostname is *not* automatically created by this installer; configure its DNS/route in Cloudflare.
 
-### Security
-Never commit tunnel tokens, passwords, private keys, datasets, generated STL files, or model weights. The token is stored only on the target server in `/etc/grainform/cloudflared.token` (root-only permissions). The installer never asks for SSH passwords. Rotate any previously exposed credentials.
+For optional public access, create a remotely-managed tunnel and public hostname in Cloudflare Zero Trust. Route your hostname to `http://localhost:6868` (or the selected port). The installer prompts privately for the tunnel token and stores it in a root-only file. A tunnel token alone cannot automatically create or approve a DNS hostname.
 
-### Existing deployment
-The prior Hostinger backup is not included. Import reviewed application source and lockfiles separately, excluding secrets, logs, virtual environments, cached weights and user-generated outputs. Model installation and service start must be implemented and tested against that source.
+### Check
 
-### Portability
-Tested target **assumption**: Ubuntu 24.04. GPU drivers and CUDA/PyTorch versions must be selected for the actual GPU and verified against the model's dependency requirements. This installer intentionally does not replace working GPU drivers automatically.
+```bash
+systemctl status grainform
+curl http://127.0.0.1:6868/health
+journalctl -u grainform -n 100 --no-pager
+systemctl status grainform-cloudflared
+```
 
-### Laptop bandwidth
-Run the installer on the destination server. Downloading models and packages then uses that server's network. For restoring the Hostinger backup, use direct server-to-server SSH/rsync, not a tunnel through your laptop.
+Open the configured Cloudflare hostname and upload a carving image. The app returns a watertight STL with a flat back. This is a basic relief approximation; always inspect geometry and toolpaths before CNC machining.
+
+### Security and limitations
+
+- The GitHub repository is currently **public**. Never commit secrets, passwords, or SSH keys.
+- No old backup is required. It does **not** restore the original Grainform source code.
+- Model packages are not pinned to exact lockfile hashes; validate the stack before production.
+- The app has no authentication or rate limiting; restrict Cloudflare access before exposing it publicly.
+- Generated STL files accumulate under `/var/lib/grainform/outputs` until cleaned up.
+- Uploaded image size is limited to 12 MiB; image dimensions are reduced for inference.
