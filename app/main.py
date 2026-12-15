@@ -23,7 +23,9 @@ OUTPUT.mkdir(parents=True, exist_ok=True)
 
 @lru_cache(maxsize=1)
 def depth_pipe():
-    return pipeline("depth-estimation", model=MODEL, device=(0 if torch.cuda.is_available() and os.environ.get("GRAINFORM_DEVICE", "auto") != "cpu" else -1))
+    if not torch.cuda.is_available():
+        raise RuntimeError("Grainform AI requires an NVIDIA CUDA GPU")
+    return pipeline("depth-estimation", model=MODEL, device=0)
 
 @app.get("/health")
 def health():
