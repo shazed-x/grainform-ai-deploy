@@ -9,8 +9,10 @@ log(){ echo "==> $*"; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "$ROOT/app/main.py" && -f "$ROOT/requirements.txt" ]] || fail "Clone the complete GitHub repository first"
 echo 'Grainform AI — fresh-server installer (no backups)'
-echo 'Supports CPU-only VPS and NVIDIA GPU servers with compatible CUDA-enabled PyTorch.'
-if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true; fi
+echo 'GPU-only deployment: NVIDIA CUDA GPU is required.'
+command -v nvidia-smi >/dev/null 2>&1 || fail 'NVIDIA driver not detected. Install compatible driver and reboot first.'
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader || fail 'NVIDIA GPU is not available'
+nvidia-smi --query-gpu=compute_cap --format=csv,noheader || true
 cat <<'MENU'
 Choose a VERIFIED depth-estimation model:
   1) Depth Anything V2 Small (Apache-2.0; default)
@@ -53,10 +55,10 @@ python3 -m venv /opt/grainform/.venv
 /opt/grainform/.venv/bin/python -m pip install --upgrade pip
 /opt/grainform/.venv/bin/python -m pip install -r /opt/grainform/requirements.txt
 log 'Checking PyTorch accelerator support'
-/opt/grainform/.venv/bin/python -c 'import torch; print("PyTorch:", torch.__version__, "CUDA available:", torch.cuda.is_available()); print("GPU:", torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU fallback")'
+/opt/grainform/.venv/bin/python -c 'import torch; assert torch.cuda.is_available(), "CUDA-enabled PyTorch unavailable: install a compatible GPU wheel before continuing"; x=torch.zeros(1,device="cuda"); print("GPU:", torch.cuda.get_device_name(0), "CUDA:",torch.version.cuda)'
 log 'Downloading selected model directly from Hugging Face to server'
 # Downloads on the server; no laptop network relay.
-runuser -u grainform -- env HF_HOME=/var/cache/grainform GRAINFORM_HF_MODEL="$model" /opt/grainform/.venv/bin/python -c 'from transformers import pipeline; import os; pipeline("depth-estimation", model=os.environ["GRAINFORM_HF_MODEL"], device=-1); print("Model downloaded")'
+runuser -u grainform -- env HF_HOME=/var/cache/grainform GRAINFORM_HF_MODEL="$model" /opt/grainform/.venv/bin/python -c 'from transformers import pipeline; import os; pipeline("depth-estimation", model=os.environ["GRAINFORM_HF_MODEL"], device=0); print("Model downloaded")'
 install -d -m 0700 /etc/grainform
 printf 'GRAINFORM_HF_MODEL=%s\nHF_HOME=/var/cache/grainform\n' "$model" > /etc/grainform/app.env
 chmod 0640 /etc/grainform/app.env
