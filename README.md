@@ -1,6 +1,6 @@
-# Grainform AI — Fresh Server Installer
+# Grainform AI — NVIDIA GPU Server Installer
 
-**Status: functional new CPU-based image-to-relief MVP; NOT the original Hunyuan3D/Hi3D production application.** This repo now contains the actual FastAPI web application, mesh exporter, dependency list, and installer. It can deploy without any old VPS backup.
+**Status: GPU-required image-to-relief MVP; NOT the original Hunyuan3D/Hi3D production application.** This repo now contains the actual FastAPI web application, mesh exporter, dependency list, and installer. It can deploy without any old VPS backup.
 
 ## Documentation
 
@@ -23,7 +23,7 @@ The installer downloads packages and the selected Hugging Face model **directly 
 1. **Depth Anything V2 Small** — `depth-anything/Depth-Anything-V2-Small-hf`, Apache-2.0.
 2. **Depth Anything V2 Base** — `depth-anything/Depth-Anything-V2-Base-hf`, CC BY-NC 4.0 **noncommercial**.
 
-Both are monocular depth estimation models, **not full image-to-3D generative models**. The MVP generates a closed flat-backed relief STL by mapping depth to a heightfield. No GPU is required, but CPU inference can be slow. The app now attempts CUDA if the installed PyTorch build and driver support it; GPU capability is not guaranteed by the installer. GPU acceleration, Hunyuan3D-2 Mini Turbo, Hunyuan3D-2.1, Hi3D v1.0, text-to-3D, and the professional browser editor are **not implemented** here.
+Both are monocular depth estimation models, **not full image-to-3D generative models**. The MVP generates a closed flat-backed relief STL by mapping depth to a heightfield. An NVIDIA GPU and CUDA-enabled PyTorch are mandatory. The installer refuses CPU-only servers and stops if CUDA is unavailable. Install a compatible NVIDIA driver and PyTorch build for your GPU before deployment. GPU acceleration, Hunyuan3D-2 Mini Turbo, Hunyuan3D-2.1, Hi3D v1.0, text-to-3D, and the professional browser editor are **not implemented** here.
 
 ### Cloudflare
 
