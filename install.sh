@@ -83,6 +83,13 @@ install -d -m 0700 /etc/grainform
 printf 'GRAINFORM_HF_MODEL=%s\nHF_HOME=/var/cache/grainform\n' "$model" > /etc/grainform/app.env
 chmod 0640 /etc/grainform/app.env
 chown root:grainform /etc/grainform/app.env
+if [[ "$(ps -p 1 -o comm= | tr -d '[:space:]')" == systemd ]] && [[ -d /run/systemd/system ]]; then
+  deployment_mode=systemd
+else
+  deployment_mode=container
+  log 'No systemd PID 1 detected: using container process launcher'
+fi
+if [[ "$deployment_mode" == systemd ]]; then
 cat > /etc/systemd/system/grainform.service <<UNIT
 [Unit]
 Description=Grainform AI relief application
@@ -104,6 +111,22 @@ WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
 systemctl enable --now grainform.service
+else
+  # Runpod-style containers have no systemd. Use a persistent shell launcher.
+  install -d -m 0750 -o grainform -g grainform /var/lib/grainform
+  cat > /usr/local/bin/grainform-start <<'LAUNCH'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+set -a
+source /etc/grainform/app.env
+set +a
+cd /opt/grainform
+exec /opt/grainform/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port "${GRAINFORM_PORT:-6868}"
+LAUNCH
+  chmod 0755 /usr/local/bin/grainform-start
+  printf 'GRAINFORM_PORT=%s\n' "$port" >> /etc/grainform/app.env
+  runuser -u grainform -- bash -c 'nohup /usr/local/bin/grainform-start >/var/lib/grainform/grainform.log 2>&1 </dev/null &'
+fi
 log 'Checking application health'
 for i in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:$port/health"; then echo; break; fi
@@ -120,6 +143,7 @@ if [[ "$use_cf" =~ ^[Yy]$ ]]; then
   printf '%s' "$cf_token" > /etc/grainform/cloudflared.token
   chmod 0600 /etc/grainform/cloudflared.token
   unset cf_token
+  if [[ "$deployment_mode" == systemd ]]; then
   cat > /etc/systemd/system/grainform-cloudflared.service <<'UNIT'
 [Unit]
 Description=Grainform AI Cloudflare Tunnel
@@ -138,9 +162,17 @@ WantedBy=multi-user.target
 UNIT
   systemctl daemon-reload
   systemctl enable --now grainform-cloudflared.service
+  else
+    nohup /usr/bin/cloudflared tunnel --no-autoupdate run --token-file /etc/grainform/cloudflared.token >/var/log/grainform-cloudflared.log 2>&1 </dev/null &
+  fi
   echo "Configure Cloudflare public hostname $domain -> http://localhost:$port in your tunnel dashboard."
 fi
 echo
 echo "SUCCESS: App running at http://127.0.0.1:$port"
-echo 'Service enabled on boot. Generate STL or GLB using the browser form. Check logs: journalctl -u grainform -f'
+if [[ "$deployment_mode" == systemd ]]; then
+  echo 'Systemd service enabled on boot. Logs: journalctl -u grainform -f'
+else
+  echo 'Container process started. Logs: tail -f /var/lib/grainform/grainform.log'
+  echo 'Container restarts require re-running /usr/local/bin/grainform-start (configure Runpod start command for persistence).'
+fi
 echo 'NOTE: This is a depth-based relief app, not the original Hunyuan3D full-mesh pipeline.'
