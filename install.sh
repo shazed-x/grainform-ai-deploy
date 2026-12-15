@@ -1,100 +1,122 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 umask 077
-
-fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
-log() { printf '\n==> %s\n' "$*"; }
-[[ "${EUID}" -eq 0 ]] || fail "Run as root: sudo bash install.sh"
-[[ -r /etc/os-release ]] || fail "Cannot identify OS"
+fail(){ echo "ERROR: $*" >&2; exit 1; }
+log(){ echo "==> $*"; }
+[[ "${EUID}" == 0 ]] || fail "Use sudo bash install.sh"
 . /etc/os-release
-[[ "${ID:-}" == "ubuntu" ]] || fail "This installer currently supports Ubuntu only"
-[[ "${VERSION_ID:-}" == "24.04" ]] || printf 'Warning: Ubuntu %s is not the validated target (24.04).\n' "${VERSION_ID:-unknown}"
-
-echo 'Grainform AI — GPU Deployment Setup'
-if command -v nvidia-smi >/dev/null 2>&1; then
-  nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader || true
-else
-  printf 'WARNING: NVIDIA driver / nvidia-smi not detected. GPU inference will not work until drivers are installed.\n'
-fi
-
+[[ "$ID" == ubuntu ]] || fail "Ubuntu is required (24.04 recommended)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -f "$ROOT/app/main.py" && -f "$ROOT/requirements.txt" ]] || fail "Clone the complete GitHub repository first"
+echo 'Grainform AI — fresh-server installer (no backups)'
+echo 'Supports CPU-only VPS and NVIDIA GPU servers; CPU inference is the current supported path.'
+if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true; fi
 cat <<'MENU'
-Choose model profile:
-  1) Hunyuan3D-2 Mini Turbo
-  2) Hunyuan3D-2
-  3) Hunyuan3D-2.1
-  4) Hi3D v1.0 (experimental)
+Choose a VERIFIED depth-estimation model:
+  1) Depth Anything V2 Small (Apache-2.0; default)
+  2) Depth Anything V2 Base (CC BY-NC 4.0; NONCOMMERCIAL)
+Hunyuan3D and Hi3D are not offered until their inference integrations are implemented and tested.
 MENU
 read -r -p 'Model [1]: ' choice
 case "${choice:-1}" in
-  1) model="hunyuan3d-2-mini-turbo" ;;
-  2) model="hunyuan3d-2" ;;
-  3) model="hunyuan3d-2.1" ;;
-  4) model="hi3d-v1.0" ;;
-  *) fail "Invalid model selection" ;;
+  1) model='depth-anything/Depth-Anything-V2-Small-hf';;
+  2) model='depth-anything/Depth-Anything-V2-Base-hf'
+     read -r -p 'This model has NONCOMMERCIAL licensing. Continue? [y/N] ' confirm
+     [[ "$confirm" =~ ^[Yy]$ ]] || fail "Cancelled";;
+  *) fail 'Unknown model';;
 esac
-
-read -r -p 'Public domain (e.g. demo.example.com): ' domain
-[[ "$domain" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ && "$domain" == *.* && "$domain" != *..* ]] || fail "Invalid domain"
-read -r -p 'Local app port [6868]: ' port
+read -r -p 'Local port [6868]: ' port
 port="${port:-6868}"
-[[ "$port" =~ ^[0-9]+$ ]] && ((10#$port >= 1 && 10#$port <= 65535)) || fail "Invalid port"
-
-printf 'Cloudflare remotely-managed Tunnel token (hidden input): '
-IFS= read -r -s token
-printf '\n'
-[[ -n "$token" ]] || fail "Cloudflare Tunnel token is required"
-[[ "$token" != *$'\n'* && "$token" != *$'\r'* ]] || fail "Invalid token"
-
-log "Installing base packages"
+[[ "$port" =~ ^[0-9]+$ ]] && ((10#$port >= 1024 && 10#$port <= 65535)) || fail 'Invalid port'
+read -r -p 'Configure Cloudflare Tunnel now? [y/N]: ' use_cf
+domain=''
+if [[ "$use_cf" =~ ^[Yy]$ ]]; then
+  read -r -p 'Public domain (already configured in Cloudflare): ' domain
+  [[ "$domain" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || fail 'Invalid domain'
+  printf 'Cloudflare remotely managed tunnel token (hidden): '
+  IFS= read -r -s cf_token
+  printf '\n'
+  [[ -n "$cf_token" ]] || fail 'Token required'
+fi
+log 'Installing dependencies'
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl gnupg git rsync tmux python3 python3-venv python3-pip jq
-
-log "Installing Cloudflare cloudflared from official apt repository"
-install -d -m 0755 /usr/share/keyrings
-curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | gpg --dearmor --yes -o /usr/share/keyrings/cloudflare-main.gpg
-printf 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared %s main\n' "$VERSION_CODENAME" > /etc/apt/sources.list.d/cloudflared.list
-apt-get update
-apt-get install -y cloudflared
-
-log "Writing protected configuration"
+apt-get install -y ca-certificates curl gnupg git python3 python3-venv python3-pip
+log 'Creating dedicated service account'
+id -u grainform >/dev/null 2>&1 || useradd --system --home-dir /opt/grainform --shell /usr/sbin/nologin grainform
+install -d -m 0755 /opt/grainform
+install -d -o grainform -g grainform -m 0750 /var/lib/grainform/outputs /var/cache/grainform
+cp "$ROOT/requirements.txt" /opt/grainform/requirements.txt
+install -d -m 0755 /opt/grainform/app
+cp "$ROOT/app/main.py" /opt/grainform/app/main.py
+python3 -m venv /opt/grainform/.venv
+/opt/grainform/.venv/bin/python -m pip install --upgrade pip
+/opt/grainform/.venv/bin/python -m pip install -r /opt/grainform/requirements.txt
+log 'Downloading selected model directly from Hugging Face to server'
+# Downloads on the server; no laptop network relay.
+runuser -u grainform -- env HF_HOME=/var/cache/grainform GRAINFORM_HF_MODEL="$model" /opt/grainform/.venv/bin/python -c 'from transformers import pipeline; import os; pipeline("depth-estimation", model=os.environ["GRAINFORM_HF_MODEL"], device=-1); print("Model downloaded")'
 install -d -m 0700 /etc/grainform
-printf '%s' "$token" > /etc/grainform/cloudflared.token
-chmod 0600 /etc/grainform/cloudflared.token
-unset token
-{
-  printf 'GRAINFORM_MODEL=%q\n' "$model"
-  printf 'GRAINFORM_DOMAIN=%q\n' "$domain"
-  printf 'GRAINFORM_PORT=%q\n' "$port"
-} > /etc/grainform/deploy.conf
-chmod 0600 /etc/grainform/deploy.conf
-
-log "Configuring Cloudflare Tunnel service"
-cat > /etc/systemd/system/grainform-cloudflared.service <<'UNIT'
+printf 'GRAINFORM_HF_MODEL=%s\nHF_HOME=/var/cache/grainform\n' "$model" > /etc/grainform/app.env
+chmod 0640 /etc/grainform/app.env
+chown root:grainform /etc/grainform/app.env
+cat > /etc/systemd/system/grainform.service <<UNIT
+[Unit]
+Description=Grainform AI relief application
+Wants=network-online.target
+After=network-online.target
+[Service]
+User=grainform
+Group=grainform
+WorkingDirectory=/opt/grainform
+EnvironmentFile=/etc/grainform/app.env
+ExecStart=/opt/grainform/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port $port
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/grainform /var/cache/grainform
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now grainform.service
+log 'Checking application health'
+for i in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:$port/health"; then echo; break; fi
+  sleep 2
+done
+curl -fsS "http://127.0.0.1:$port/health" >/dev/null || fail 'Application did not start; check journalctl -u grainform -n 100'
+if [[ "$use_cf" =~ ^[Yy]$ ]]; then
+  log 'Installing Cloudflare Tunnel'
+  install -d -m 0755 /usr/share/keyrings
+  curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | gpg --dearmor --yes -o /usr/share/keyrings/cloudflare-main.gpg
+  printf 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared %s main\n' "$VERSION_CODENAME" > /etc/apt/sources.list.d/cloudflared.list
+  apt-get update
+  apt-get install -y cloudflared
+  printf '%s' "$cf_token" > /etc/grainform/cloudflared.token
+  chmod 0600 /etc/grainform/cloudflared.token
+  unset cf_token
+  cat > /etc/systemd/system/grainform-cloudflared.service <<'UNIT'
 [Unit]
 Description=Grainform AI Cloudflare Tunnel
 Wants=network-online.target
 After=network-online.target
-
 [Service]
-Type=simple
 User=root
 ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate run --token-file /etc/grainform/cloudflared.token
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
-ProtectHome=true
 ProtectSystem=strict
 ReadOnlyPaths=/etc/grainform/cloudflared.token
-
 [Install]
 WantedBy=multi-user.target
 UNIT
-systemctl daemon-reload
-systemctl enable --now grainform-cloudflared.service
-
-printf '\nSetup scaffold complete.\nModel profile: %s\nDomain: %s\nApp port: %s\n' "$model" "$domain" "$port"
-printf '\nIMPORTANT: No application or AI model has been installed yet.\n'
-printf 'Import the existing Grainform AI source and validated model setup before starting inference.\n'
-printf 'In Cloudflare Zero Trust, route %s to http://localhost:%s.\n' "$domain" "$port"
-printf 'Tunnel status: systemctl status grainform-cloudflared --no-pager\n'
+  systemctl daemon-reload
+  systemctl enable --now grainform-cloudflared.service
+  echo "Configure Cloudflare public hostname $domain -> http://localhost:$port in your tunnel dashboard."
+fi
+echo
+echo "SUCCESS: App running at http://127.0.0.1:$port"
+echo 'Generate STL using the browser form. Check logs: journalctl -u grainform -f'
+echo 'NOTE: This is a NEW CPU-based relief app, not the original Hunyuan3D project.'
