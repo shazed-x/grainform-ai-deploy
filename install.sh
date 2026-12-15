@@ -42,7 +42,7 @@ fi
 log 'Installing dependencies'
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl gnupg git python3 python3-venv python3-pip
+apt-get -o DPkg::Lock::Timeout=180 install -y ca-certificates curl gnupg git python3 python3-venv python3-pip
 log 'Creating dedicated service account'
 id -u grainform >/dev/null 2>&1 || useradd --system --home-dir /opt/grainform --shell /usr/sbin/nologin grainform
 install -d -m 0755 /opt/grainform
@@ -139,7 +139,7 @@ if [[ "$use_cf" =~ ^[Yy]$ ]]; then
   curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | gpg --dearmor --yes -o /usr/share/keyrings/cloudflare-main.gpg
   printf 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared %s main\n' "$VERSION_CODENAME" > /etc/apt/sources.list.d/cloudflared.list
   apt-get update
-  apt-get install -y cloudflared
+  apt-get -o DPkg::Lock::Timeout=180 install -y cloudflared
   printf '%s' "$cf_token" > /etc/grainform/cloudflared.token
   chmod 0600 /etc/grainform/cloudflared.token
   unset cf_token
