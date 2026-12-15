@@ -31,10 +31,9 @@ read -r -p 'Local port [6868]: ' port
 port="${port:-6868}"
 [[ "$port" =~ ^[0-9]+$ ]] && ((10#$port >= 1024 && 10#$port <= 65535)) || fail 'Invalid port'
 read -r -p 'Configure Cloudflare Tunnel now? [y/N]: ' use_cf
-domain=''
+domain='demo.winzed.cfd'
 if [[ "$use_cf" =~ ^[Yy]$ ]]; then
-  read -r -p 'Public domain (already configured in Cloudflare): ' domain
-  [[ "$domain" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || fail 'Invalid domain'
+  log "Using configured public domain: $domain"
   printf 'Cloudflare remotely managed tunnel token (hidden): '
   IFS= read -r -s cf_token
   printf '\n'
