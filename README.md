@@ -5,7 +5,6 @@
 ## Documentation
 
 - [Architecture and full product roadmap](docs/ARCHITECTURE.md)
-- [Prior Hostinger / Runpod / Codex deployment history](docs/DEPLOYMENT_HISTORY.md)
 - [Model comparison, licensing, CPU / GPU / VRAM planning](docs/MODELS_AND_HARDWARE.md)
 - [Operations runbook and outstanding implementation checklist](docs/RUNBOOK.md)
 
