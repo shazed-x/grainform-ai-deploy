@@ -9,7 +9,7 @@ log(){ echo "==> $*"; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "$ROOT/app/main.py" && -f "$ROOT/requirements.txt" ]] || fail "Clone the complete GitHub repository first"
 echo 'Grainform AI — fresh-server installer (no backups)'
-echo 'Supports CPU-only VPS and NVIDIA GPU servers; CPU inference is the current supported path.'
+echo 'Supports CPU-only VPS and NVIDIA GPU servers with compatible CUDA-enabled PyTorch.'
 if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true; fi
 cat <<'MENU'
 Choose a VERIFIED depth-estimation model:
@@ -52,6 +52,8 @@ cp "$ROOT/app/main.py" /opt/grainform/app/main.py
 python3 -m venv /opt/grainform/.venv
 /opt/grainform/.venv/bin/python -m pip install --upgrade pip
 /opt/grainform/.venv/bin/python -m pip install -r /opt/grainform/requirements.txt
+log 'Checking PyTorch accelerator support'
+/opt/grainform/.venv/bin/python -c 'import torch; print("PyTorch:", torch.__version__, "CUDA available:", torch.cuda.is_available()); print("GPU:", torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU fallback")'
 log 'Downloading selected model directly from Hugging Face to server'
 # Downloads on the server; no laptop network relay.
 runuser -u grainform -- env HF_HOME=/var/cache/grainform GRAINFORM_HF_MODEL="$model" /opt/grainform/.venv/bin/python -c 'from transformers import pipeline; import os; pipeline("depth-estimation", model=os.environ["GRAINFORM_HF_MODEL"], device=-1); print("Model downloaded")'
@@ -118,5 +120,5 @@ UNIT
 fi
 echo
 echo "SUCCESS: App running at http://127.0.0.1:$port"
-echo 'Generate STL using the browser form. Check logs: journalctl -u grainform -f'
-echo 'NOTE: This is a NEW CPU-based relief app, not the original Hunyuan3D project.'
+echo 'Generate STL or GLB using the browser form. Check logs: journalctl -u grainform -f'
+echo 'NOTE: This is a depth-based relief app, not the original Hunyuan3D full-mesh pipeline.'
