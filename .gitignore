@@ -1,0 +1,27 @@
+# Never commit secrets or runtime artifacts
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_ed25519*
+*.log
+.venv/
+venv/
+__pycache__/
+node_modules/
+dist/
+build/
+models/
+weights/
+checkpoints/
+outputs/
+uploads/
+cache/
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.stl
+*.zip
+*.tar*
