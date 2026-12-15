@@ -23,7 +23,7 @@ The installer downloads packages and the selected Hugging Face model **directly 
 1. **Depth Anything V2 Small** — `depth-anything/Depth-Anything-V2-Small-hf`, Apache-2.0.
 2. **Depth Anything V2 Base** — `depth-anything/Depth-Anything-V2-Base-hf`, CC BY-NC 4.0 **noncommercial**.
 
-Both are monocular depth estimation models, **not full image-to-3D generative models**. The MVP generates a closed flat-backed relief STL by mapping depth to a heightfield. An NVIDIA GPU and CUDA-enabled PyTorch are mandatory. The installer refuses CPU-only servers and stops if CUDA is unavailable. Install a compatible NVIDIA driver and PyTorch build for your GPU before deployment. GPU acceleration, Hunyuan3D-2 Mini Turbo, Hunyuan3D-2.1, Hi3D v1.0, text-to-3D, and the professional browser editor are **not implemented** here.
+Both are monocular depth estimation models, **not full image-to-3D generative models**. The MVP generates a closed flat-backed relief STL by mapping depth to a heightfield. An NVIDIA GPU and CUDA-enabled PyTorch are mandatory. The installer refuses CPU-only servers and stops if CUDA is unavailable. Install a compatible NVIDIA driver before deployment; the installer selects a CUDA PyTorch wheel based on driver and GPU checks. Hunyuan3D-2 Mini Turbo, Hunyuan3D-2.1, Hi3D v1.0, text-to-3D, and the professional browser editor are **not implemented** here.
 
 ### Cloudflare
 
