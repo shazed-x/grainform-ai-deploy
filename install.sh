@@ -51,8 +51,25 @@ install -d -o grainform -g grainform -m 0750 /var/lib/grainform/outputs /var/cac
 cp "$ROOT/requirements.txt" /opt/grainform/requirements.txt
 install -d -m 0755 /opt/grainform/app
 cp "$ROOT/app/main.py" /opt/grainform/app/main.py
+# Install a CUDA-enabled PyTorch wheel based on the detected GPU and driver.
+# CUDA 13.x requires recent drivers; CUDA 12.6 supports older architectures.
+gpu_cc="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n1 | tr -d '[:space:]')"
+driver_major="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -n1 | cut -d. -f1)"
+[[ "$driver_major" =~ ^[0-9]+$ ]] || fail 'Cannot determine NVIDIA driver version'
+if [[ "$gpu_cc" == 12.* ]]; then
+  (( driver_major >= 580 )) || fail 'Blackwell GPU requires NVIDIA driver 580+ for the CUDA 13 build. Upgrade the driver and reboot.'
+  torch_index='https://download.pytorch.org/whl/cu130'
+elif (( driver_major >= 580 )); then
+  torch_index='https://download.pytorch.org/whl/cu130'
+elif (( driver_major >= 560 )); then
+  torch_index='https://download.pytorch.org/whl/cu126'
+else
+  fail 'NVIDIA driver too old for supported CUDA PyTorch wheels; upgrade NVIDIA driver and reboot.'
+fi
+log "Installing PyTorch from $torch_index"
 python3 -m venv /opt/grainform/.venv
 /opt/grainform/.venv/bin/python -m pip install --upgrade pip
+/opt/grainform/.venv/bin/python -m pip install torch --index-url "$torch_index"
 /opt/grainform/.venv/bin/python -m pip install -r /opt/grainform/requirements.txt
 log 'Checking PyTorch accelerator support'
 /opt/grainform/.venv/bin/python -c 'import torch; assert torch.cuda.is_available(), "CUDA-enabled PyTorch unavailable: install a compatible GPU wheel before continuing"; x=torch.zeros(1,device="cuda"); print("GPU:", torch.cuda.get_device_name(0), "CUDA:",torch.version.cuda)'
@@ -122,5 +139,5 @@ UNIT
 fi
 echo
 echo "SUCCESS: App running at http://127.0.0.1:$port"
-echo 'Generate STL or GLB using the browser form. Check logs: journalctl -u grainform -f'
+echo 'Service enabled on boot. Generate STL or GLB using the browser form. Check logs: journalctl -u grainform -f'
 echo 'NOTE: This is a depth-based relief app, not the original Hunyuan3D full-mesh pipeline.'
