@@ -73,6 +73,10 @@ python3 -m venv /opt/grainform/.venv
 /opt/grainform/.venv/bin/python -m pip install -r /opt/grainform/requirements.txt
 log 'Checking PyTorch accelerator support'
 /opt/grainform/.venv/bin/python -c 'import torch; assert torch.cuda.is_available(), "CUDA-enabled PyTorch unavailable: install a compatible GPU wheel before continuing"; x=torch.zeros(1,device="cuda"); print("GPU:", torch.cuda.get_device_name(0), "CUDA:",torch.version.cuda)'
+# The installer runs with umask 077, which makes virtualenv directories private to root.
+# The unprivileged grainform service must be able to traverse and execute the venv.
+# No secrets or credentials are stored under /opt/grainform.
+chmod -R a+rX /opt/grainform
 log 'Downloading selected model directly from Hugging Face to server'
 # Downloads on the server; no laptop network relay.
 runuser -u grainform -- env HF_HOME=/var/cache/grainform GRAINFORM_HF_MODEL="$model" /opt/grainform/.venv/bin/python -c 'from transformers import pipeline; import os; pipeline("depth-estimation", model=os.environ["GRAINFORM_HF_MODEL"], device=0); print("Model downloaded")'
